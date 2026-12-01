@@ -3,33 +3,30 @@ import {
   getFirestore,
   doc,
   setDoc,
-  updateDoc,
   onSnapshot,
-  arrayUnion,
-  getDoc
+  runTransaction
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-// 1. Replace with your Firebase project's configuration
- const firebaseConfig = {
-    apiKey: "AIzaSyAsKny4Rr--gfdA-vsOBkA1yQKIRqFMlUU",
-    authDomain: "family-secret-santa-f05ad.firebaseapp.com",
-    projectId: "family-secret-santa-f05ad",
-    storageBucket: "family-secret-santa-f05ad.firebasestorage.app",
-    messagingSenderId: "255968970966",
-    appId: "1:255968970966:web:afd71a38961d7489ad6177",
-    measurementId: "G-ZVDLVEV297"
-  };
+const firebaseConfig = {
+  apiKey: "AIzaSyAsKny4Rr--gfdA-vsOBkA1yQKIRqFMlUU",
+  authDomain: "family-secret-santa-f05ad.firebaseapp.com",
+  projectId: "family-secret-santa-f05ad",
+  storageBucket: "family-secret-santa-f05ad.firebasestorage.app",
+  messagingSenderId: "255968970966",
+  appId: "1:255968970966:web:afd71a38961d7489ad6177",
+  measurementId: "G-ZVDLVEV297"
+};
 
-// Initialize Firebase & Firestore
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const roomRef = doc(db, "rooms", "christmas2026");
 
-// DOM Elements
+// DOM elements
 const joinSection = document.getElementById("join-section");
 const lobbySection = document.getElementById("lobby-section");
 const resultSection = document.getElementById("result-section");
-
+const subtitle = document.getElementById("subtitle");
+const joinLabel = document.getElementById("join-label");
 const nameInput = document.getElementById("name-input");
 const joinBtn = document.getElementById("join-btn");
 const participantsList = document.getElementById("participants-list");
@@ -38,153 +35,169 @@ const drawBtn = document.getElementById("draw-btn");
 const secretMatchName = document.getElementById("secret-match-name");
 const resetBtn = document.getElementById("reset-btn");
 
-// Track the current user locally via localStorage so refreshing keeps them logged in
+// Remember who this phone is, so refreshing/reopening keeps them signed in
 let currentUserId = localStorage.getItem("secret_santa_uid");
+let drawing = false;
 
-// Ensure the room document exists on first load
-async function ensureRoomExists() {
-  const roomSnap = await getDoc(roomRef);
-  if (!roomSnap.exists()) {
-    await setDoc(roomRef, {
-      status: "waiting",
-      participants: []
-    });
-  }
-}
-ensureRoomExists();
+// Reset button is only shown when the URL ends in #admin
+if (location.hash === "#admin") resetBtn.classList.remove("hidden");
 
-// 2. Join Room Handler
-joinBtn.addEventListener("click", async () => {
-  const name = nameInput.value.trim();
+const normalise = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
+// ---- Join (or sign back in by name) ----
+async function join() {
+  const name = nameInput.value.trim().replace(/\s+/g, " ");
   if (!name) return alert("Please enter your name!");
 
   joinBtn.disabled = true;
+  const originalText = joinBtn.textContent;
   joinBtn.textContent = "Joining...";
 
   try {
-    currentUserId = "user_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7);
-    localStorage.setItem("secret_santa_uid", currentUserId);
+    const id = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      const data = snap.exists() ? snap.data() : { status: "waiting", participants: [] };
+      const participants = data.participants || [];
 
-    const newParticipant = {
-      id: currentUserId,
-      name: name,
-      assignedTo: null
-    };
+      // Same name already in the room -> sign in as them (also works after the draw)
+      const existing = participants.find((p) => normalise(p.name) === normalise(name));
+      if (existing) return existing.id;
 
-    await updateDoc(roomRef, {
-      participants: arrayUnion(newParticipant)
+      if (data.status === "drawn") {
+        throw new Error("The draw has already happened and that name isn't on the list.");
+      }
+
+      const newId = "user_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+      const updated = [...participants, { id: newId, name, assignedTo: null }];
+      if (snap.exists()) tx.update(roomRef, { participants: updated });
+      else tx.set(roomRef, { status: "waiting", participants: updated });
+      return newId;
     });
+
+    currentUserId = id;
+    localStorage.setItem("secret_santa_uid", id);
+    // The snapshot listener below switches the screen automatically
   } catch (error) {
     console.error("Error joining room:", error);
-    alert("Could not join the room. Check your connection.");
+    alert(error.message && !error.code ? error.message : "Could not join the room. Check your connection and try again.");
+  } finally {
     joinBtn.disabled = false;
-    joinBtn.textContent = "Join the Sleigh";
+    joinBtn.textContent = originalText;
   }
-});
+}
+joinBtn.addEventListener("click", join);
+nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") join(); });
 
-// 3. Real-Time Listener (Updates every connected phone simultaneously)
-onSnapshot(roomRef, (docSnap) => {
-  if (!docSnap.exists()) return;
+// ---- Real-time listener: every phone updates at once ----
+onSnapshot(
+  roomRef,
+  (docSnap) => {
+    if (!docSnap.exists()) {
+      // First ever visit: create the room
+      setDoc(roomRef, { status: "waiting", participants: [] }, { merge: true }).catch(console.error);
+      return;
+    }
 
-  const data = docSnap.data();
-  const participants = data.participants || [];
-  const currentUser = participants.find(p => p.id === currentUserId);
+    const data = docSnap.data();
+    const participants = data.participants || [];
+    const drawn = data.status === "drawn";
+    const currentUser = participants.find((p) => p.id === currentUserId);
 
-  // If user has not joined yet, keep them on the Join screen
-  if (!currentUser) {
-    joinSection.classList.remove("hidden");
-    lobbySection.classList.add("hidden");
-    resultSection.classList.add("hidden");
-    return;
-  }
+    // Not signed in (new device, cleared storage, or hasn't joined)
+    if (!currentUser) {
+      joinSection.classList.remove("hidden");
+      lobbySection.classList.add("hidden");
+      resultSection.classList.add("hidden");
+      joinLabel.textContent = drawn ? "Enter your name to see who you're buying for" : "Enter Your Name";
+      joinBtn.textContent = drawn ? "Show my match" : "Join the Sleigh";
+      subtitle.textContent = drawn ? "The names have been drawn!" : "Join the room & wait for the magic draw!";
+      return;
+    }
 
-  // State A: Waiting in the Lobby
-  if (data.status === "waiting") {
     joinSection.classList.add("hidden");
-    lobbySection.classList.remove("hidden");
-    resultSection.classList.add("hidden");
 
-    // Update player list UI
-    playerCount.textContent = participants.length;
-    participantsList.innerHTML = participants
-      .map(p => `
-        <li class="flex items-center justify-between bg-white/10 px-3 py-2 rounded-lg text-sm">
-          <span class="font-semibold">${escapeHTML(p.name)}</span>
-          ${p.id === currentUserId ? '<span class="text-xs text-amber-300 font-bold">(You)</span>' : ''}
-        </li>
-      `)
-      .join("");
+    if (!drawn) {
+      // Lobby
+      lobbySection.classList.remove("hidden");
+      resultSection.classList.add("hidden");
+      subtitle.textContent = "Waiting for everyone to arrive...";
 
-    // Disable draw button if fewer than 2 people are in the room
-    drawBtn.disabled = participants.length < 2;
+      playerCount.textContent = participants.length;
+      participantsList.innerHTML = participants
+        .map((p) => `
+          <li class="flex items-center justify-between bg-white/10 px-3 py-2 rounded-lg text-sm">
+            <span class="font-semibold">${escapeHTML(p.name)}</span>
+            ${p.id === currentUserId ? '<span class="text-xs text-amber-300 font-bold">(You)</span>' : ""}
+          </li>`)
+        .join("");
+
+      drawBtn.disabled = drawing || participants.length < 2;
+    } else {
+      // Drawn: only ever show this person's own match
+      lobbySection.classList.add("hidden");
+      resultSection.classList.remove("hidden");
+      subtitle.textContent = "The names have been drawn!";
+      secretMatchName.textContent = currentUser.assignedTo || "Error finding match";
+    }
+  },
+  (error) => {
+    console.error("Firestore listener error:", error);
+    alert("Lost connection to the database. Check your Firestore rules and internet, then refresh.");
   }
+);
 
-  // State B: Names Have Been Drawn!
-  if (data.status === "drawn") {
-    joinSection.classList.add("hidden");
-    lobbySection.classList.add("hidden");
-    resultSection.classList.remove("hidden");
-
-    secretMatchName.textContent = currentUser.assignedTo || "Error finding match";
-  }
-});
-
-// 4. Draw Button Handler (Circular Shift Derangement)
+// ---- Draw: one press assigns everyone, locked for all afterwards ----
 drawBtn.addEventListener("click", async () => {
-  const roomSnap = await getDoc(roomRef);
-  if (!roomSnap.exists()) return;
+  if (!confirm("Draw names for everyone now? This can't be undone and nobody else can draw afterwards.")) return;
 
-  const participants = roomSnap.data().participants || [];
-  if (participants.length < 2) {
-    return alert("You need at least 2 family members in the room to draw!");
+  drawing = true;
+  drawBtn.disabled = true;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (data.status === "drawn") return; // someone else already drew
+
+      const participants = data.participants || [];
+      if (participants.length < 2) throw new Error("You need at least 2 people to draw!");
+
+      // Fisher-Yates shuffle
+      const shuffled = [...participants];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+
+      // Each person gives to the next in the circle -> nobody gets themselves
+      const matchById = {};
+      shuffled.forEach((giver, i) => {
+        matchById[giver.id] = shuffled[(i + 1) % shuffled.length].name;
+      });
+
+      tx.update(roomRef, {
+        status: "drawn",
+        participants: participants.map((p) => ({ ...p, assignedTo: matchById[p.id] }))
+      });
+    });
+  } catch (error) {
+    console.error("Draw failed:", error);
+    alert(error.message && !error.code ? error.message : "The draw failed. Please try again.");
+  } finally {
+    drawing = false;
   }
-
-  // Shuffle copy of participants
-  const shuffled = [...participants];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-
-  // Assign each person to the next person in the shuffled array
-  const matchedParticipants = shuffled.map((giver, index) => {
-    const receiver = shuffled[(index + 1) % shuffled.length];
-    return {
-      ...giver,
-      assignedTo: receiver.name
-    };
-  });
-
-  // Save matches and flip room status to "drawn"
-  await updateDoc(roomRef, {
-    status: "drawn",
-    participants: matchedParticipants
-  });
 });
 
-// 5. Reset Button Handler
+// ---- Admin reset (only visible at ...#admin) ----
 resetBtn.addEventListener("click", async () => {
-  const confirmed = confirm("Are you sure you want to clear everyone and restart the game?");
-  if (!confirmed) return;
-
+  if (!confirm("Clear everyone and restart the game?")) return;
   localStorage.removeItem("secret_santa_uid");
   currentUserId = null;
-
-  await setDoc(roomRef, {
-    status: "waiting",
-    participants: []
-  });
+  await setDoc(roomRef, { status: "waiting", participants: [] });
 });
 
-// Helper to prevent XSS from user-entered names
 function escapeHTML(str) {
-  return str.replace(/[&<>'"]/g,
-    tag => ({
-      '&': '&',
-      '<': '<',
-      '>': '>',
-      "'": ''',
-      '"': '"'
-    }[tag])
-  );
+  const map = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" };
+  return String(str).replace(/[&<>'"]/g, (c) => map[c]);
 }

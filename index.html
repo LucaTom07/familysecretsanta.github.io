@@ -29,18 +29,20 @@
       <h1 class="christmas-font text-4xl font-bold text-amber-300 tracking-wide">
         Family Secret Santa
       </h1>
-      <p class="text-sm text-green-100 mt-1">Join the room & wait for the magic draw!</p>
+      <p id="subtitle" class="text-sm text-green-100 mt-1">Join the room &amp; wait for the magic draw!</p>
     </header>
 
     <!-- VIEW 1: Join Form (Hidden once user joins) -->
     <section id="join-section" class="space-y-4">
       <div>
-        <label for="name-input" class="block text-sm font-medium text-green-100 mb-1">
+        <label id="join-label" for="name-input" class="block text-sm font-medium text-green-100 mb-1">
           Enter Your Name
         </label>
         <input
           type="text"
           id="name-input"
+          maxlength="30"
+          autocomplete="off"
           placeholder="e.g., Aunt Sarah"
           class="w-full px-4 py-3 rounded-xl bg-white/90 text-gray-900 placeholder-gray-400 font-semibold focus:outline-none focus:ring-4 focus:ring-amber-400"
         />
@@ -78,7 +80,7 @@
           Draw Names Now
         </button>
         <p class="text-xs text-center text-green-200">
-          Wait until everyone's name appears above before pressing draw.
+          Wait until everyone's name appears above. One press draws for the whole family, and the button then locks for everyone.
         </p>
       </div>
     </section>
@@ -95,15 +97,14 @@
 
       <p class="text-xs text-green-200">Keep it a secret until Christmas Day!</p>
 
-      <!-- Admin Reset Button (Optional for testing/re-drawing) -->
-      <button
-        id="reset-btn"
-        class="mt-6 text-xs text-white/50 hover:text-white underline">
-        Reset Game (Start Over)
-      </button>
     </section>
 
   </main>
+
+  <!-- Admin-only reset: visible only when the URL ends in #admin -->
+  <button id="reset-btn" class="hidden fixed bottom-3 right-3 text-xs text-white/50 hover:text-white underline">
+    Reset game
+  </button>
 
   <!-- App Logic (Relative path is crucial for GitHub Pages) -->
   <script type="module" src="./app.js"></script>
