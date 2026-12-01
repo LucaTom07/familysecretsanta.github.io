@@ -39,10 +39,14 @@ const resetBtn = document.getElementById("reset-btn");
 let currentUserId = localStorage.getItem("secret_santa_uid");
 let drawing = false;
 
-// Reset button is only shown when the URL ends in #admin
-if (location.hash === "#admin") resetBtn.classList.remove("hidden");
+// Reset button shows once the names are drawn, or anywhere when the URL ends in #admin
+const isAdmin = () => location.hash === "#admin";
+const showReset = (show) => resetBtn.classList.toggle("hidden", !(show || isAdmin()));
+showReset(false);
 
-const normalise = (s) => s.trim().replace(/\s+/g, " ").toLowerCase();
+// Same person regardless of capitals, accents, extra spaces or invisible characters
+const normalise = (s) =>
+  s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 // ---- Join (or sign back in by name) ----
 async function join() {
@@ -105,6 +109,7 @@ onSnapshot(
 
     // Not signed in (new device, cleared storage, or hasn't joined)
     if (!currentUser) {
+      showReset(false);
       joinSection.classList.remove("hidden");
       lobbySection.classList.add("hidden");
       resultSection.classList.add("hidden");
@@ -115,6 +120,7 @@ onSnapshot(
     }
 
     joinSection.classList.add("hidden");
+    showReset(drawn);
 
     if (!drawn) {
       // Lobby
@@ -189,12 +195,20 @@ drawBtn.addEventListener("click", async () => {
   }
 });
 
-// ---- Admin reset (only visible at ...#admin) ----
+// ---- Start a new game ----
 resetBtn.addEventListener("click", async () => {
-  if (!confirm("Clear everyone and restart the game?")) return;
-  localStorage.removeItem("secret_santa_uid");
-  currentUserId = null;
-  await setDoc(roomRef, { status: "waiting", participants: [] });
+  const answer = prompt(
+    "This wipes ALL names and matches for everyone and starts a new game.\n\nType RESET to confirm:"
+  );
+  if (!answer || answer.trim().toUpperCase() !== "RESET") return;
+  try {
+    await setDoc(roomRef, { status: "waiting", participants: [] });
+    localStorage.removeItem("secret_santa_uid");
+    currentUserId = null;
+  } catch (error) {
+    console.error("Reset failed:", error);
+    alert("Could not reset the game. Check your connection and try again.");
+  }
 });
 
 function escapeHTML(str) {
