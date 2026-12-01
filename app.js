@@ -10,14 +10,15 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
 // 1. Replace with your Firebase project's configuration
-const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
-};
+ const firebaseConfig = {
+    apiKey: "AIzaSyAsKny4Rr--gfdA-vsOBkA1yQKIRqFMlUU",
+    authDomain: "family-secret-santa-f05ad.firebaseapp.com",
+    projectId: "family-secret-santa-f05ad",
+    storageBucket: "family-secret-santa-f05ad.firebasestorage.app",
+    messagingSenderId: "255968970966",
+    appId: "1:255968970966:web:afd71a38961d7489ad6177",
+    measurementId: "G-ZVDLVEV297"
+  };
 
 // Initialize Firebase & Firestore
 const app = initializeApp(firebaseConfig);
